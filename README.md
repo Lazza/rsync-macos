@@ -27,7 +27,7 @@ This build intentionally **skips optional third-party libraries** so the binary 
 - disabled: OpenSSL, xxHash, zstd, lz4, libidn2
 - included: rsync’s bundled zlib and popt
 
-That is enough for local HFS+/APFS copies and normal remote sync. Use flags such as `-aHAX` when you need ACLs and extended attributes preserved.
+That is enough for local HFS+/APFS copies and normal remote sync. Use flags such as `-aNHAX` when you need creation times, ACLs, and extended attributes preserved.
 
 ## How to build a release
 
