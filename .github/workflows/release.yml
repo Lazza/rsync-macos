@@ -1,0 +1,134 @@
+name: Build macOS rsync
+
+on:
+  workflow_dispatch:
+    inputs:
+      rsync_version:
+        description: "Upstream rsync version (e.g. 3.5.2)"
+        required: true
+        default: "3.5.2"
+      rsync_sha256:
+        description: "SHA-256 of the official rsync-VERSION.tar.gz"
+        required: true
+        default: "a10d591825251e070f74c98df3daad195def4ed81b4a2de16169026aea33f6c8"
+      create_release:
+        description: "Create a GitHub Release from this run"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Universal macOS build
+    runs-on: macos-15
+    steps:
+      - name: Checkout recipe
+        uses: actions/checkout@v4
+
+      - name: Resolve version pins
+        id: pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          source ./versions.env
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VERSION="${{ inputs.rsync_version }}"
+            SHA256="${{ inputs.rsync_sha256 }}"
+            CREATE_RELEASE="${{ inputs.create_release }}"
+          else
+            # Tag form: 3.5.2 (same as upstream version)
+            TAG="${GITHUB_REF_NAME}"
+            if [[ ! "${TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "error: tag must look like 3.5.2 (got ${TAG})" >&2
+              exit 1
+            fi
+            VERSION="${TAG}"
+            SHA256="${RSYNC_SHA256}"
+            if [[ "${VERSION}" != "${RSYNC_VERSION}" ]]; then
+              echo "error: tag version ${VERSION} does not match versions.env (${RSYNC_VERSION})" >&2
+              echo "Update versions.env before tagging, or use workflow_dispatch." >&2
+              exit 1
+            fi
+            CREATE_RELEASE=true
+          fi
+
+          URL="https://github.com/RsyncProject/rsync/releases/download/v${VERSION}/rsync-${VERSION}.tar.gz"
+          TAG_NAME="${VERSION}"
+
+          {
+            echo "version=${VERSION}"
+            echo "sha256=${SHA256}"
+            echo "url=${URL}"
+            echo "tag_name=${TAG_NAME}"
+            echo "create_release=${CREATE_RELEASE}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "Building upstream rsync ${VERSION}"
+          echo "SHA-256: ${SHA256}"
+          echo "Release tag: ${TAG_NAME}"
+
+      - name: Build universal binary
+        env:
+          RSYNC_VERSION: ${{ steps.pins.outputs.version }}
+          RSYNC_SHA256: ${{ steps.pins.outputs.sha256 }}
+          RSYNC_URL: ${{ steps.pins.outputs.url }}
+          CC: /usr/bin/clang
+        run: |
+          set -euo pipefail
+          chmod +x ./scripts/build-macos.sh
+          ./scripts/build-macos.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rsync-${{ steps.pins.outputs.version }}-macos
+          path: |
+            dist/rsync-*-macos-universal.tar.gz
+            dist/rsync-*-macos-source.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.pins.outputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pins.outputs.tag_name }}
+          name: rsync ${{ steps.pins.outputs.version }} (macOS universal)
+          generate_release_notes: false
+          body: |
+            Universal macOS build of **upstream** [rsync ${{ steps.pins.outputs.version }}](https://github.com/RsyncProject/rsync/releases/tag/v${{ steps.pins.outputs.version }}).
+
+            This repository is a build recipe only — it is not a fork of rsync.
+
+            ### Assets
+            - `rsync-${{ steps.pins.outputs.version }}-macos-universal.tar.gz` — binary + `COPYING` + notes
+            - `rsync-${{ steps.pins.outputs.version }}-macos-source.tar.gz` — upstream tarball + this recipe
+            - `SHA256SUMS`
+
+            ### Compatibility
+            - Intel (`x86_64`): macOS **10.13+**
+            - Apple Silicon (`arm64`): macOS **11.0+**
+
+            ### Build options
+            Optional third-party libraries are disabled (`openssl`, `xxhash`, `zstd`, `lz4`, `idn`).
+            Bundled zlib and popt are used. The binary links only macOS system libraries.
+
+            ### Consume from another project
+            Download the release asset (do not git-submodule this repo for the binary):
+
+            ```bash
+            curl -fsSL -O \
+              https://github.com/${{ github.repository }}/releases/download/${{ steps.pins.outputs.tag_name }}/rsync-${{ steps.pins.outputs.version }}-macos-universal.tar.gz
+            ```
+          files: |
+            dist/rsync-*-macos-universal.tar.gz
+            dist/rsync-*-macos-source.tar.gz
+            dist/SHA256SUMS
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

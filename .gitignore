@@ -1,0 +1,5 @@
+build/
+dist/
+.DS_Store
+*.tar.gz
+!**/rsync-*-macos-*.tar.gz
