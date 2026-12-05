@@ -123,6 +123,9 @@ rsync ${RSYNC_VERSION} for macOS (universal: x86_64 + arm64)
 Unmodified build of the official rsync ${RSYNC_VERSION} release:
 https://github.com/RsyncProject/rsync
 
+Binaries and source for this project are published at:
+https://github.com/Lazza/rsync-macos/releases
+
 Minimum macOS versions:
   - Intel (x86_64): 10.13 High Sierra
   - Apple Silicon (arm64): 11.0 Big Sur
@@ -133,8 +136,8 @@ Optional libraries disabled (system libraries only):
 
 License: GNU GPL version 3 or later. See COPYING.
 
-Source for this build is published next to this archive on the same
-GitHub Release as rsync-${RSYNC_VERSION}-macos-source.tar.gz.
+Source for this build is on the same GitHub Release as
+rsync-${RSYNC_VERSION}-macos-source.tar.gz.
 EOF
 
 ARCHIVE="${DIST_DIR}/rsync-${RSYNC_VERSION}-macos-universal.tar.gz"
