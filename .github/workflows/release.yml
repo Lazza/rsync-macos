@@ -123,7 +123,7 @@ jobs:
             Download the release asset (do not git-submodule this repo for the binary):
 
             ```bash
-            curl -fsSL -O \
+            curl -fsSL -H "Accept: application/octet-stream" -O \
               https://github.com/${{ github.repository }}/releases/download/${{ steps.pins.outputs.tag_name }}/rsync-${{ steps.pins.outputs.version }}-macos-universal.tar.gz
             ```
           files: |

@@ -55,9 +55,9 @@ Point at a **Release asset URL**, not a git tag content:
 
 ```bash
 VER=3.5.2
-curl -fsSL -O \
+curl -fsSL -H "Accept: application/octet-stream" -O \
   "https://github.com/Lazza/rsync-macos/releases/download/${VER}/rsync-${VER}-macos-universal.tar.gz"
-curl -fsSL -O \
+curl -fsSL -H "Accept: application/octet-stream" -O \
   "https://github.com/Lazza/rsync-macos/releases/download/${VER}/SHA256SUMS"
 shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
