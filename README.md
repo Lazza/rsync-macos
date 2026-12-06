@@ -31,6 +31,15 @@ That is enough for local HFS+/APFS copies and normal remote sync. Use flags such
 
 ## How to build a release
 
+**Automatic:** the `Check upstream rsync` workflow runs daily. When
+[RsyncProject/rsync](https://github.com/RsyncProject/rsync) publishes a new
+stable release that this repo does not already have, it updates `versions.env`,
+commits, tags `x.y.z`, and dispatches the same **Build macOS rsync** workflow
+used for manual releases (same artifacts and release notes). If that build
+fails, the next daily run retries until the GitHub Release exists.
+
+**Manual:**
+
 1. Update `versions.env` if you are targeting a new upstream version.
 2. On GitHub: **Actions → Build macOS rsync → Run workflow**.
 3. The workflow builds on `macos-15`, lipos a universal binary, and (by default) creates a release tagged with the upstream version (example: `3.5.2`).

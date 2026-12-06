@@ -1,0 +1,117 @@
+name: Check upstream rsync
+
+# Looks for a new stable RsyncProject/rsync release. When found (and we do not
+# already have a GitHub Release for that version), updates versions.env, commits,
+# tags, then dispatches the existing "Build macOS rsync" workflow so the release
+# notes and artifacts stay identical to a manual build.
+
+on:
+  schedule:
+    # Daily; offset minutes to avoid thundering herds on :00.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  actions: write
+
+concurrency:
+  group: check-upstream-rsync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Detect upstream release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Need a token that can push commits/tags and dispatch workflows.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve upstream latest and maybe publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          meta="$(gh api repos/RsyncProject/rsync/releases/latest)"
+          tag="$(jq -r '.tag_name' <<<"$meta")"
+          VERSION="${tag#v}"
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "error: upstream tag is not a plain x.y.z release: ${tag}" >&2
+            exit 1
+          fi
+
+          asset_name="rsync-${VERSION}.tar.gz"
+          asset_url="$(jq -r --arg n "$asset_name" \
+            '.assets[] | select(.name == $n) | .browser_download_url' <<<"$meta")"
+          asset_digest="$(jq -r --arg n "$asset_name" \
+            '.assets[] | select(.name == $n) | .digest // empty' <<<"$meta")"
+
+          if [[ -z "$asset_url" || "$asset_url" == null ]]; then
+            # Fall back to the conventional release-asset URL.
+            asset_url="https://github.com/RsyncProject/rsync/releases/download/v${VERSION}/${asset_name}"
+          fi
+
+          if [[ "$asset_digest" == sha256:* ]]; then
+            SHA256="${asset_digest#sha256:}"
+          else
+            echo "Upstream digest missing; downloading tarball to hash it"
+            curl -fsSL -o "/tmp/${asset_name}" "$asset_url"
+            SHA256="$(sha256sum "/tmp/${asset_name}" | awk '{print $1}')"
+          fi
+
+          echo "Upstream rsync ${VERSION}"
+          echo "SHA-256: ${SHA256}"
+          echo "URL: ${asset_url}"
+
+          if gh release view "$VERSION" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release ${VERSION} already exists on ${GITHUB_REPOSITORY}; nothing to do."
+            exit 0
+          fi
+
+          # Keep versions.env in sync with the release we are about to build.
+          {
+            echo "# Pin the upstream rsync release used by scripts/build-macos.sh and CI."
+            echo "# Update these three values together when cutting a new build."
+            echo
+            echo "RSYNC_VERSION=${VERSION}"
+            echo "RSYNC_SHA256=${SHA256}"
+            echo "RSYNC_URL=${asset_url}"
+          } > versions.env
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git diff --quiet -- versions.env; then
+            git add versions.env
+            git commit -m "Bump upstream rsync to ${VERSION}"
+            git push origin HEAD:${GITHUB_REF_NAME}
+            echo "Updated versions.env and pushed to ${GITHUB_REF_NAME}"
+          else
+            echo "versions.env already pins ${VERSION}"
+          fi
+
+          if git ls-remote --tags origin "refs/tags/${VERSION}" | grep -q .; then
+            echo "Tag ${VERSION} already exists"
+          else
+            # Point the tag at the commit that contains the matching versions.env.
+            git pull --ff-only origin "${GITHUB_REF_NAME}"
+            git tag -a "${VERSION}" -m "rsync ${VERSION} macOS universal build"
+            git push origin "refs/tags/${VERSION}"
+            echo "Created tag ${VERSION}"
+          fi
+
+          # GITHUB_TOKEN tag pushes do not trigger workflows; dispatch the same
+          # build/release workflow used for manual runs.
+          gh workflow run "Build macOS rsync" \
+            --ref "${VERSION}" \
+            -f "rsync_version=${VERSION}" \
+            -f "rsync_sha256=${SHA256}" \
+            -f "create_release=true"
+
+          echo "Dispatched Build macOS rsync for ${VERSION}"
